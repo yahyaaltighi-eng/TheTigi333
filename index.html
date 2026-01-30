@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>منظومة الاستعلام - الملاك الوظيفي</title>
+    <style>
+        :root { --primary: #1a237e; --secondary: #283593; --light: #e8eaf6; }
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: #f5f5f5; margin: 0; padding: 20px; color: #333; }
+        .container { max-width: 1000px; margin: 0 auto; background: white; padding: 25px; border-radius: 10px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); }
+        h1 { text-align: center; color: var(--primary); margin-bottom: 30px; }
+        
+        /* مربع الحالة للتشخيص */
+        #statusBox { padding: 10px; margin-bottom: 20px; border-radius: 5px; font-size: 0.9em; text-align: center; display: none; }
+        .status-loading { background: #fff3cd; color: #856404; display: block !important; }
+        .status-success { background: #d4edda; color: #155724; display: block !important; }
+        .status-error { background: #f8d7da; color: #721c24; display: block !important; }
+
+        .search-area { display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px; background: var(--light); padding: 20px; border-radius: 8px; margin-bottom: 20px; }
+        input { padding: 12px; border: 1px solid #ccc; border-radius: 4px; font-size: 16px; width: 100%; box-sizing: border-box; }
+        button { padding: 12px 25px; background: var(--primary); color: white; border: none; border-radius: 4px; cursor: pointer; font-weight: bold; }
+        button:hover { background: var(--secondary); }
+        
+        table { width: 100%; border-collapse: collapse; margin-top: 20px; display: none; }
+        th, td { padding: 12px; border-bottom: 1px solid #ddd; text-align: right; }
+        th { background: var(--primary); color: white; }
+        tr:nth-child(even) { background-color: #f9f9f9; }
+        
+        @media (max-width: 768px) { .search-area { grid-template-columns: 1fr; } }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>الاستعلام عن البيانات</h1>
+    
+    <div id="statusBox" class="status-loading">جاري تحميل ملف البيانات (data.csv)...</div>
+
+    <div class="search-area">
+        <input type="text" id="nameInput" placeholder="بحث بالاسم...">
+        <input type="number" id="nidInput" placeholder="الرقم الوطني...">
+        <button onclick="searchData()">بحث</button>
+    </div>
+
+    <div id="resultCount" style="margin-bottom: 10px; font-weight: bold;"></div>
+
+    <table id="dataTable">
+        <thead>
+            <tr>
+                <th>الاسم</th>
+                <th>الرقم الوطني</th>
+                <th>الرقم المالي</th>
+                <th>المؤهل</th>
+                <th>مكان العمل</th>
+                <th>الوظيفة</th>
+            </tr>
+        </thead>
+        <tbody id="tableBody"></tbody>
+    </table>
+</div>
+
+<script>
+    let allData = [];
+    const statusBox = document.getElementById('statusBox');
+
+    // دالة لتحميل ملف CSV تلقائياً عند فتح الصفحة
+    window.onload = function() {
+        fetch('data.csv')
+            .then(response => {
+                if (!response.ok) throw new Error("لم يتم العثور على ملف data.csv");
+                return response.text();
+            })
+            .then(csvText => {
+                parseCSV(csvText);
+            })
+            .catch(error => {
+                statusBox.className = 'status-error';
+                statusBox.innerHTML = `خطأ: ${error.message} <br> تأكد أن اسم الملف data.csv وأنه مرفوع بجانب ملف index.html`;
+            });
+    };
+
+    function parseCSV(text) {
+        const lines = text.trim().split('\n');
+        if (lines.length < 2) {
+            statusBox.className = 'status-error';
+            statusBox.textContent = "الملف فارغ أو لا يحتوي على بيانات";
+            return;
+        }
+
+        // استخراج العناوين وتنظيفها من المسافات
+        const headers = lines[0].split(',').map(h => h.trim().replace(/['"\r]/g, ''));
+        
+        // تحديد موقع الأعمدة المهمة (لأن ترتيب الأعمدة قد يختلف)
+        // يبحث عن الكلمة حتى لو كان حولها مسافات
+        const idxName = headers.findIndex(h => h.includes('الاسم'));
+        const idxNID = headers.findIndex(h => h.includes('الرقم الوطني'));
+        const idxFin = headers.findIndex(h => h.includes('الرقم المالي'));
+        const idxQual = headers.findIndex(h => h.includes('المؤهل'));
+        const idxWork = headers.findIndex(h => h.includes('مكان العمل'));
+        const idxJob = headers.findIndex(h => h.includes('الوظيفة'));
+
+        // تحويل الأسطر إلى مصفوفة كائنات
+        for (let i = 1; i < lines.length; i++) {
+            // تجاهل الأسطر الفارغة
+            if (!lines[i].trim()) continue;
+
+            // تقسيم السطر مع مراعاة الفواصل داخل علامات التنصيص (حل بسيط)
+            const row = lines[i].split(/,(?=(?:(?:[^"]*"){2})*[^"]*$)/);
+            
+            // تنظيف البيانات من الفواصل وعلامات التنصيص الزائدة
+            const cleanRow = row.map(cell => cell ? cell.replace(/['"\r]/g, '').trim() : '');
+
+            if (idxName > -1) { // التأكد من وجود عمود الاسم على الأقل
+                allData.push({
+                    name: cleanRow[idxName] || '',
+                    nid: cleanRow[idxNID] || '',
+                    fin: cleanRow[idxFin] || '',
+                    qual: cleanRow[idxQual] || '',
+                    work: cleanRow[idxWork] || '',
+                    job: cleanRow[idxJob] || ''
+                });
+            }
+        }
+
+        statusBox.className = 'status-success';
+        statusBox.textContent = `تم تحميل البيانات بنجاح: ${allData.length} سجل. النظام جاهز للبحث.`;
+    }
+
+    function searchData() {
+        const nameVal = document.getElementById('nameInput').value.trim();
+        const nidVal = document.getElementById('nidInput').value.trim();
+        const table = document.getElementById('dataTable');
+        const tbody = document.getElementById('tableBody');
+        const countDiv = document.getElementById('resultCount');
+
+        tbody.innerHTML = '';
+
+        if (!nameVal && !nidVal) {
+            alert("يرجى إدخال اسم أو رقم وطني");
+            return;
+        }
+
+        // عملية التصفية
+        const results = allData.filter(item => {
+            const nameMatch = nameVal === '' || item.name.includes(nameVal);
+            const nidMatch = nidVal === '' || item.nid.startsWith(nidVal);
+            return nameMatch && nidMatch;
+        });
+
+        countDiv.textContent = `النتائج: ${results.length}`;
+
+        if (results.length > 0) {
+            table.style.display = 'table';
+            // عرض أول 50 نتيجة فقط لتسريع المتصفح
+            results.slice(0, 50).forEach(item => {
+                const tr = document.createElement('tr');
+                tr.innerHTML = `
+                    <td>${item.name}</td>
+                    <td>${item.nid}</td>
+                    <td>${item.fin}</td>
+                    <td>${item.qual}</td>
+                    <td>${item.work}</td>
+                    <td>${item.job}</td>
+                `;
+                tbody.appendChild(tr);
+            });
+            if (results.length > 50) {
+                const tr = document.createElement('tr');
+                tr.innerHTML = `<td colspan="6" style="text-align:center; color:red">يوجد نتائج أكثر، يرجى تحديد البحث بدقة...</td>`;
+                tbody.appendChild(tr);
+            }
+        } else {
+            table.style.display = 'none';
+            countDiv.textContent = 'لا توجد نتائج مطابقة';
+        }
+    }
+</script>
+
+</body>
+</html>
